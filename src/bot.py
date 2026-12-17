@@ -22,9 +22,16 @@ import os
 
 from telegram import Update
 from telegram.constants import ChatAction
-from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
+from telegram.ext import (
+    Application,
+    ChatMemberHandler,
+    CommandHandler,
+    ContextTypes,
+    MessageHandler,
+    filters,
+)
 
-from rag import answer
+import claude_chat
 
 logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s", level=logging.INFO
@@ -60,6 +67,10 @@ async def handle_question(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     # решит, что бот умер. Индикатор живёт ~5 секунд, обновляем его в фоне.
     typing = asyncio.create_task(_keep_typing(update, context))
     try:
+        # Справочник грузим при первом вопросе, а не на старте: chromadb весит
+        # сотни мегабайт, а боту в групповом чате он не нужен вовсе.
+        from rag import answer
+
         # Блокирующий вызов уводим в отдельный поток, чтобы не вставал event loop
         result = await asyncio.to_thread(answer, question)
     except Exception:
@@ -104,6 +115,13 @@ def _format_reply(result: dict) -> str:
     return text[:MAX_MESSAGE_LEN]
 
 
+async def log_chat_membership(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Пишет в лог ID чата, куда бота добавили: его и нужно указать в AI_CHAT_ID."""
+    change = update.my_chat_member
+    logger.info("бот в чате «%s» id=%s: %s → %s", change.chat.title, change.chat.id,
+                change.old_chat_member.status, change.new_chat_member.status)
+
+
 def main() -> None:
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     if not token:
@@ -115,7 +133,18 @@ def main() -> None:
 
     app = Application.builder().token(token).build()
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_question))
+    app.add_handler(ChatMemberHandler(log_chat_membership, ChatMemberHandler.MY_CHAT_MEMBER))
+    # Справочник — только в личке: в группе он отвечал бы на каждое сообщение.
+    app.add_handler(MessageHandler(
+        filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, handle_question))
+    if claude_chat.ENABLED:
+        # Отдельная группа хендлеров: видит каждое сообщение чата друзей (контекст)
+        # и не конкурирует со справочником; block=False — долгий ответ Claude
+        # не держит очередь апдейтов.
+        app.add_handler(MessageHandler(
+            filters.Chat(claude_chat.AI_CHAT_ID) & (filters.TEXT | filters.CAPTION) & ~filters.COMMAND,
+            claude_chat.on_chat_text, block=False), group=1)
+    logger.info("claude in chat: %s", "on" if claude_chat.ENABLED else "off")
 
     logger.info("Бот запущен, ждёт сообщения")
     # Long polling: бот сам опрашивает Telegram методом getUpdates. Альтернатива —

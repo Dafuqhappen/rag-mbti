@@ -6,3 +6,6 @@ __pycache__/
 demo_state/
 node_modules/
 .DS_Store
+
+# Личные данные: профили людей и учёт расходов Claude
+private/

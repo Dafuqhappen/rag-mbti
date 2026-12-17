@@ -1,5 +1,6 @@
 chromadb
 python-telegram-bot>=21
+anthropic==2.21.0
 mcp>=2.2
 langgraph>=1.2
 langgraph-checkpoint-sqlite>=3.1

@@ -76,3 +76,34 @@ DEFAULT_GENERATION = "local"
 
 # Какой системный промпт используем (варианты — в prompts.py).
 DEFAULT_PROMPT = "strict"
+
+
+# --- Claude в групповом чате -------------------------------------------------------
+# Бот отвечает через Claude API, когда его зовут в чате друзей (@бот или ответом
+# на его сообщение), и читает психологические профили компании. Без ключа или
+# без CHAT_ID функция выключена целиком: справочник и тесты работают как раньше.
+import os  # noqa: E402
+
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY") or None
+AI_CHAT_ID = int(os.environ["AI_CHAT_ID"]) if os.getenv("AI_CHAT_ID") else None
+AI_MODEL = os.getenv("AI_MODEL", "claude-sonnet-5-5")
+AI_EFFORT = os.getenv("AI_EFFORT", "medium")
+# Цены, $ за миллион токенов (вход, выход). Берутся по модели, чтобы смена
+# AI_MODEL не оставила дневную планку считаться по чужому прайсу; для модели
+# не из списка их надо задать явно — иначе бот не стартует.
+_PRICES = {"claude-sonnet-5-5": (2.0, 10.0), "claude-opus-5-5": (4.0, 20.0)}
+_price = _PRICES.get(AI_MODEL)
+AI_PRICE_IN = float(os.getenv("AI_PRICE_IN") or _price[0])
+AI_PRICE_OUT = float(os.getenv("AI_PRICE_OUT") or _price[1])
+# Две защиты от разных рисков: лимит на человека — от одного шутника,
+# планка в долларах — от всей компании сразу. Сутки считаются по AI_TIMEZONE.
+AI_DAILY_USD = float(os.getenv("AI_DAILY_USD", "3"))
+AI_USER_DAILY = int(os.getenv("AI_USER_DAILY", "15"))
+AI_TIMEZONE = os.getenv("AI_TIMEZONE", "Asia/Novosibirsk")
+# Сколько последних сообщений чата видит Claude. Хранятся только в памяти.
+AI_CONTEXT_MESSAGES = int(os.getenv("AI_CONTEXT_MESSAGES", "30"))
+
+# Профили людей — личные данные: лежат вне git (private/ в .gitignore),
+# на сервер копируются отдельно. Состав — people.json в той же папке.
+PEOPLE_DIR = Path(os.getenv("PEOPLE_DIR", ROOT / "private" / "people"))
+AI_USAGE_DB = Path(os.getenv("AI_USAGE_DB", ROOT / "private" / "claude_usage.sqlite"))
