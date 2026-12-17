@@ -306,3 +306,20 @@ def test_edited_message_does_not_wake_the_bot():
     assert f.check_update(_update(-100, edited=False))
     assert not f.check_update(_update(-100, edited=True))
     assert not f.check_update(_update(-200, edited=False))  # чужой чат
+
+
+def test_private_chat_without_rag_points_to_group(monkeypatch):
+    import asyncio
+    import bot
+    sent = []
+
+    class Msg:
+        async def reply_text(self, text):
+            sent.append(text)
+
+    update = type("U", (), {"message": Msg()})()
+    monkeypatch.setattr(bot, "RAG_AVAILABLE", False)
+    asyncio.run(bot.start(update, None))
+    asyncio.run(bot.group_only(update, None))
+    assert sent == [bot.GROUP_ONLY, bot.GROUP_ONLY]
+    assert "общем чате" in bot.GROUP_ONLY

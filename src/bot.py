@@ -17,6 +17,7 @@ rag.answer() работает ~10 секунд и блокирует поток:
 миллисекунд в async-коде нужно уводить в поток или переписывать на async.
 """
 import asyncio
+import importlib.util
 import logging
 import os
 
@@ -53,8 +54,23 @@ GREETING = (
 )
 
 
+# Справочнику нужен chromadb (сотни мегабайт); на маленьком сервере его не
+# ставим, и бот там живёт только в чате друзей. Тогда личка не падает с
+# ошибкой, а говорит, где бот работает.
+RAG_AVAILABLE = importlib.util.find_spec("chromadb") is not None
+
+GROUP_ONLY = (
+    "Я работаю в общем чате друзей: позови меня там через @ или ответь "
+    "на моё сообщение. Здесь, в личке, я не отвечаю."
+)
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await update.message.reply_text(GREETING)
+    await update.message.reply_text(GREETING if RAG_AVAILABLE else GROUP_ONLY)
+
+
+async def group_only(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await update.message.reply_text(GROUP_ONLY)
 
 
 async def handle_question(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -146,7 +162,8 @@ def main() -> None:
     app.add_handler(CommandHandler("start", start))
     app.add_handler(ChatMemberHandler(log_chat_membership, ChatMemberHandler.MY_CHAT_MEMBER))
     # Справочник — только в личке: в группе он отвечал бы на каждое сообщение.
-    app.add_handler(MessageHandler(PRIVATE_QUESTION, handle_question))
+    app.add_handler(MessageHandler(PRIVATE_QUESTION,
+                                   handle_question if RAG_AVAILABLE else group_only))
     if claude_chat.ENABLED:
         # Отдельная группа хендлеров: видит каждое сообщение чата друзей (контекст)
         # и не конкурирует со справочником; block=False — долгий ответ Claude
@@ -155,6 +172,7 @@ def main() -> None:
             chat_message_filter(claude_chat.AI_CHAT_ID),
             claude_chat.on_chat_text, block=False), group=1)
     logger.info("claude in chat: %s", "on" if claude_chat.ENABLED else "off")
+    logger.info("справочник в личке: %s", "on" if RAG_AVAILABLE else "off (нет chromadb)")
 
     logger.info("Бот запущен, ждёт сообщения")
     # Long polling: бот сам опрашивает Telegram методом getUpdates. Альтернатива —
