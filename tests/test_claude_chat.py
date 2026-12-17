@@ -287,3 +287,22 @@ def test_quota_counts_this_question(monkeypatch):
     assert "осталось около $2.50" in line
     assert "останется 0 из 15" in cc.quota_line("Соня", 20, 9.0)
     assert line in cc.build_user_message("сколько осталось?", "Соня", "", None, None, line)
+
+
+# --- какие апдейты будят бота ---------------------------------------------------------------
+
+
+def _update(chat_id: int, edited: bool):
+    from datetime import datetime, timezone
+    from telegram import Chat, Message, Update
+    msg = Message(message_id=1, date=datetime.now(timezone.utc),
+                  chat=Chat(id=chat_id, type="supergroup"), text="@bot ответь")
+    return Update(update_id=1, **{"edited_message" if edited else "message": msg})
+
+
+def test_edited_message_does_not_wake_the_bot():
+    import bot
+    f = bot.chat_message_filter(-100)
+    assert f.check_update(_update(-100, edited=False))
+    assert not f.check_update(_update(-100, edited=True))
+    assert not f.check_update(_update(-200, edited=False))  # чужой чат

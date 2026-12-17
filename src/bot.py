@@ -122,6 +122,17 @@ async def log_chat_membership(update: Update, context: ContextTypes.DEFAULT_TYPE
                 change.old_chat_member.status, change.new_chat_member.status)
 
 
+# Только новые сообщения. MessageHandler по умолчанию ловит и правки: человек
+# поправил реплику боту через два часа — и бот отвечал заново, на старое.
+PRIVATE_QUESTION = (filters.UpdateType.MESSAGE & filters.ChatType.PRIVATE
+                    & filters.TEXT & ~filters.COMMAND)
+
+
+def chat_message_filter(chat_id: int):
+    return (filters.UpdateType.MESSAGE & filters.Chat(chat_id)
+            & (filters.TEXT | filters.CAPTION) & ~filters.COMMAND)
+
+
 def main() -> None:
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     if not token:
@@ -135,14 +146,13 @@ def main() -> None:
     app.add_handler(CommandHandler("start", start))
     app.add_handler(ChatMemberHandler(log_chat_membership, ChatMemberHandler.MY_CHAT_MEMBER))
     # Справочник — только в личке: в группе он отвечал бы на каждое сообщение.
-    app.add_handler(MessageHandler(
-        filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, handle_question))
+    app.add_handler(MessageHandler(PRIVATE_QUESTION, handle_question))
     if claude_chat.ENABLED:
         # Отдельная группа хендлеров: видит каждое сообщение чата друзей (контекст)
         # и не конкурирует со справочником; block=False — долгий ответ Claude
         # не держит очередь апдейтов.
         app.add_handler(MessageHandler(
-            filters.Chat(claude_chat.AI_CHAT_ID) & (filters.TEXT | filters.CAPTION) & ~filters.COMMAND,
+            chat_message_filter(claude_chat.AI_CHAT_ID),
             claude_chat.on_chat_text, block=False), group=1)
     logger.info("claude in chat: %s", "on" if claude_chat.ENABLED else "off")
 
